@@ -14,21 +14,26 @@ def get_or_404(db: Session, model, ident: int, label: str):
     return obj
 
 
-def get_for_update(db: Session, model, ident: int, label: str):
-    stmt = select(model).where(model.id == ident)
+def _for_update(db: Session, stmt: Select) -> Select:
     if db.get_bind().dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-    obj = db.scalar(stmt)
+        return stmt.with_for_update()
+    return stmt
+
+
+def scalar_for_update(db: Session, stmt: Select):
+    """Load one row with ``SELECT FOR UPDATE`` on PostgreSQL (no-op on SQLite)."""
+    return db.scalar(_for_update(db, stmt))
+
+
+def get_for_update(db: Session, model, ident: int, label: str):
+    obj = db.scalar(_for_update(db, select(model).where(model.id == ident)))
     if obj is None:
         raise AppError(f"{label} not found", 404, "not_found")
     return obj
 
 
 def next_code(db: Session, series: str, prefix: str) -> str:
-    stmt = select(Sequence).where(Sequence.name == series)
-    if db.get_bind().dialect.name == "postgresql":
-        stmt = stmt.with_for_update()
-    row = db.scalar(stmt)
+    row = db.scalar(_for_update(db, select(Sequence).where(Sequence.name == series)))
     if row is None:
         row = Sequence(name=series, value=0)
         db.add(row)

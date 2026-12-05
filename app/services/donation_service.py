@@ -86,9 +86,7 @@ def update_donation(db: Session, actor: User, donation_id: int, payload: Donatio
 
 def change_status(db: Session, actor: User, donation_id: int, new_status: str) -> Donation:
     authorize(actor, Permission.CONFIRM_DONATIONS)
-    donation = db.scalar(select(Donation).options(selectinload(Donation.receipt)).where(Donation.id == donation_id))
-    if donation is None:
-        raise AppError("Donation not found", 404, "not_found")
+    donation = get_for_update(db, Donation, donation_id, "Donation")
     ensure_transition(donation.status, new_status, DONATION_TRANSITIONS, "Donation")
     campaign = get_for_update(db, Campaign, donation.campaign_id, "Campaign")
     previous = donation.status
@@ -173,9 +171,7 @@ def list_donations(
 
 def issue_receipt(db: Session, actor: User, donation_id: int) -> DonationReceipt:
     authorize(actor, Permission.ISSUE_RECEIPTS)
-    donation = db.scalar(select(Donation).options(selectinload(Donation.receipt)).where(Donation.id == donation_id))
-    if donation is None:
-        raise AppError("Donation not found", 404, "not_found")
+    donation = get_for_update(db, Donation, donation_id, "Donation")
     if donation.status != DonationStatus.CONFIRMED.value:
         raise AppError("Receipts are issued only for confirmed donations", 409, "donation_not_confirmed")
     if donation.receipt is not None:

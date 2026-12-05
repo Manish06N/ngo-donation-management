@@ -25,7 +25,7 @@ from app.domain.permissions import Permission
 from app.models.fundraising import Donor, DonorContact
 from app.models.identity import PasswordResetToken, RefreshToken, User
 from app.models.volunteering import Volunteer
-from app.repositories.common import get_or_404, paginate
+from app.repositories.common import get_or_404, paginate, scalar_for_update
 from app.repositories.users import by_email
 from app.schemas.auth import RegisterRequest, UserCreate
 from app.services.access import audit, authorize
@@ -149,7 +149,9 @@ def refresh_session(db: Session, raw_token: str) -> tuple[User, str, str]:
         raise AppError("Refresh token is invalid or expired", 401, "invalid_token") from exc
     if payload.get("type") != "refresh":
         raise AppError("Refresh token is invalid or expired", 401, "invalid_token")
-    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(raw_token)))
+    row = scalar_for_update(
+        db, select(RefreshToken).where(RefreshToken.token_hash == hash_token(raw_token))
+    )
     if row is None or row.revoked_at is not None or row.expires_at < utcnow():
         raise AppError("Refresh token is invalid or expired", 401, "invalid_token")
     user = db.get(User, row.user_id)
@@ -161,7 +163,9 @@ def refresh_session(db: Session, raw_token: str) -> tuple[User, str, str]:
 
 
 def logout(db: Session, raw_token: str) -> None:
-    row = db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(raw_token)))
+    row = scalar_for_update(
+        db, select(RefreshToken).where(RefreshToken.token_hash == hash_token(raw_token))
+    )
     if row is not None and row.revoked_at is None:
         row.revoked_at = utcnow()
         db.flush()
@@ -184,7 +188,9 @@ def request_password_reset(db: Session, email: str) -> str | None:
 
 
 def reset_password(db: Session, raw_token: str, new_password: str) -> None:
-    row = db.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(raw_token)))
+    row = scalar_for_update(
+        db, select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(raw_token))
+    )
     if row is None or row.used_at is not None or row.expires_at < utcnow():
         raise AppError("Reset token is invalid or expired", 400, "invalid_token")
     user = db.get(User, row.user_id)

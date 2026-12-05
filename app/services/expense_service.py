@@ -10,7 +10,7 @@ from app.models.finance import Expense, ExpenseAction
 from app.models.fundraising import Campaign
 from app.models.identity import User
 from app.models.projects import Project
-from app.repositories.common import apply_sort, get_for_update, get_or_404, paginate
+from app.repositories.common import apply_sort, get_for_update, get_or_404, paginate, scalar_for_update
 from app.schemas.operations import BudgetRead, ExpenseCreate, ExpenseUpdate
 from app.services.access import audit, authorize, notify, touch, users_with_roles
 
@@ -106,7 +106,9 @@ def update_expense(db: Session, actor: User, expense_id: int, payload: ExpenseUp
 
 def decide_expense(db: Session, actor: User, expense_id: int, new_status: str, comments: str | None) -> Expense:
     authorize(actor, Permission.APPROVE_EXPENSES)
-    expense = db.scalar(select(Expense).options(selectinload(Expense.actions)).where(Expense.id == expense_id))
+    expense = scalar_for_update(
+        db, select(Expense).options(selectinload(Expense.actions)).where(Expense.id == expense_id)
+    )
     if expense is None:
         raise AppError("Expense not found", 404, "not_found")
     ensure_transition(expense.status, new_status, EXPENSE_TRANSITIONS, "Expense")
