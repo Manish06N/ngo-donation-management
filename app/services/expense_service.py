@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import ExpenseStatus, NotificationCategory, ProjectStatus, Role
 from app.domain.errors import AppError
-from app.domain.permissions import Permission
+from app.domain.permissions import Permission, role_has
 from app.domain.rules import is_overrun, money, remaining_budget, utilization_percent
 from app.domain.transitions import EXPENSE_TRANSITIONS, SPENT_EXPENSE, ensure_transition
 from app.models.finance import Expense, ExpenseAction
@@ -89,6 +89,8 @@ def update_expense(db: Session, actor: User, expense_id: int, payload: ExpenseUp
     expense = get_or_404(db, Expense, expense_id, "Expense")
     if expense.status != ExpenseStatus.SUBMITTED.value:
         raise AppError("Only submitted expenses can be edited", 409, "expense_locked")
+    if expense.submitted_by != actor.id and not role_has(actor.role, Permission.MANAGE_BUDGETS):
+        raise AppError("You can edit only your own submitted expenses", 403, "forbidden")
     changes = payload.model_dump(exclude_unset=True)
     if "category" in changes and changes["category"] is not None:
         changes["category"] = _value(changes["category"])

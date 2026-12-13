@@ -245,6 +245,14 @@ def update_milestone(db: Session, actor: User, milestone_id: int, payload: Miles
         changes["status"] = _value(changes["status"])
     for key, value in changes.items():
         setattr(milestone, key, value)
+    if milestone.status == MilestoneStatus.COMPLETED.value or milestone.completion_percent == 100:
+        open_tasks = db.scalar(
+            select(func.count())
+            .select_from(Task)
+            .where(Task.milestone_id == milestone.id, Task.status != TaskStatus.DONE.value)
+        )
+        if open_tasks:
+            raise AppError("Complete every task before marking the milestone done", 409, "tasks_open")
     _sync_milestone_flags(milestone)
     touch(milestone)
     audit(db, actor.id, "milestone.updated", "milestone", milestone.id, {"fields": list(changes)})

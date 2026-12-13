@@ -100,6 +100,41 @@ def test_expense_approval_budget_and_separation(client, session, admin, admin_he
     assert overflow.json()["code"] == "budget_exceeded"
 
 
+def test_expense_update_requires_submitter(client, session, admin, admin_headers):
+    submitter = make_user(session, "mgr-a@ngo.local", Role.NGO_MANAGER, "Password1")
+    submitter_headers = {
+        "Authorization": "Bearer "
+        + client.post("/api/v1/auth/login", json={"email": submitter.email, "password": "Password1"}).json()[
+            "access_token"
+        ]
+    }
+    peer = make_user(session, "mgr-b@ngo.local", Role.NGO_MANAGER, "Password1")
+    peer_headers = {
+        "Authorization": "Bearer "
+        + client.post("/api/v1/auth/login", json={"email": peer.email, "password": "Password1"}).json()["access_token"]
+    }
+    project_id = _approve_project(client, admin_headers, admin.id, "100.00")
+    expense = client.post(
+        "/api/v1/expenses",
+        json={
+            "project_id": project_id,
+            "category": "medical",
+            "amount": "25.00",
+            "expense_date": date.today().isoformat(),
+            "description": "Bandages",
+        },
+        headers=submitter_headers,
+    )
+    assert expense.status_code == 201, expense.text
+    denied = client.patch(
+        f"/api/v1/expenses/{expense.json()['id']}",
+        json={"amount": "99.00"},
+        headers=peer_headers,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "forbidden"
+
+
 def test_resource_stock_and_beneficiary_masking(client, session, admin, admin_headers):
     project_id = _approve_project(client, admin_headers, admin.id, "1000.00")
     resource = client.post(

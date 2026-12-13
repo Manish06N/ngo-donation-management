@@ -171,3 +171,31 @@ def test_milestone_completion_blocks_project_completion(client, admin, admin_hea
     finished = client.post(f"/api/v1/projects/{project['id']}/status", json={"status": "completed"}, headers=admin_headers)
     assert finished.status_code == 200, finished.text
     _ = make_user, auth_header, Role
+
+
+def test_milestone_cannot_complete_with_open_tasks(client, admin, admin_headers):
+    project = _project(client, admin_headers, admin.id)
+    client.post(f"/api/v1/projects/{project['id']}/submit", json={}, headers=admin_headers)
+    client.post(
+        f"/api/v1/projects/{project['id']}/decision",
+        json={"decision": "approved", "comments": "ok"},
+        headers=admin_headers,
+    )
+    client.post(f"/api/v1/projects/{project['id']}/status", json={"status": "active"}, headers=admin_headers)
+    milestone = client.post(
+        f"/api/v1/projects/{project['id']}/milestones",
+        json={"title": "Setup", "due_date": (date.today() + timedelta(days=5)).isoformat()},
+        headers=admin_headers,
+    ).json()
+    client.post(
+        f"/api/v1/milestones/{milestone['id']}/tasks",
+        json={"title": "Unpack", "deadline": date.today().isoformat(), "priority": "medium"},
+        headers=admin_headers,
+    )
+    skip = client.patch(
+        f"/api/v1/milestones/{milestone['id']}",
+        json={"status": "completed"},
+        headers=admin_headers,
+    )
+    assert skip.status_code == 409
+    assert skip.json()["code"] == "tasks_open"
