@@ -76,10 +76,31 @@ def test_password_reset_and_deactivation(client, session, admin_headers):
     again = client.post("/api/v1/auth/reset-password", json={"token": token, "new_password": "Password3"})
     assert again.status_code == 400
 
+    client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "Password2"})
+    stale_req = client.post("/api/v1/auth/forgot-password", json={"email": "reset@example.com"})
+    assert stale_req.status_code == 200
+    stale_token = stale_req.json()["reset_token"]
+    fresh_req = client.post("/api/v1/auth/forgot-password", json={"email": "reset@example.com"})
+    assert fresh_req.status_code == 200
+    fresh_token = fresh_req.json()["reset_token"]
+    assert fresh_token != stale_token
+    stale_reset = client.post(
+        "/api/v1/auth/reset-password", json={"token": stale_token, "new_password": "Password5"}
+    )
+    assert stale_reset.status_code == 400
+    fresh_reset = client.post(
+        "/api/v1/auth/reset-password", json={"token": fresh_token, "new_password": "Password4"}
+    )
+    assert fresh_reset.status_code == 200
+    assert (
+        client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "Password4"}).status_code
+        == 200
+    )
+
     user_id = new.json()["user"]["id"]
     off = client.patch(f"/api/v1/users/{user_id}/activation", json={"is_active": False}, headers=admin_headers)
     assert off.status_code == 200, off.text
-    blocked = client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "Password2"})
+    blocked = client.post("/api/v1/auth/login", json={"email": "reset@example.com", "password": "Password4"})
     assert blocked.status_code == 403
     self_off = client.patch(
         f"/api/v1/users/{client.get('/api/v1/auth/me', headers=admin_headers).json()['id']}/activation",

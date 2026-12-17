@@ -100,6 +100,45 @@ def test_expense_approval_budget_and_separation(client, session, admin, admin_he
     assert overflow.json()["code"] == "budget_exceeded"
 
 
+def test_manager_cannot_charge_unrelated_campaign_budget(client, session, admin, admin_headers):
+    today = date.today()
+    manager = make_user(session, "mgr@ngo.local", Role.NGO_MANAGER)
+    manager_headers = {
+        "Authorization": "Bearer "
+        + client.post("/api/v1/auth/login", json={"email": manager.email, "password": "Password1"}).json()["access_token"]
+    }
+    campaign = client.post(
+        "/api/v1/campaigns",
+        json={
+            "title": "Winter drive",
+            "description": "Cold weather support",
+            "goal_amount": "50000.00",
+            "budget_amount": "100.00",
+            "start_date": today.isoformat(),
+            "end_date": (today + timedelta(days=30)).isoformat(),
+            "category": "disaster_relief",
+            "manager_id": admin.id,
+        },
+        headers=admin_headers,
+    )
+    assert campaign.status_code == 201, campaign.text
+    project_id = _approve_project(client, admin_headers, admin.id, "500.00")
+    tagged = client.post(
+        "/api/v1/expenses",
+        json={
+            "project_id": project_id,
+            "campaign_id": campaign.json()["id"],
+            "category": "medical",
+            "amount": "90.00",
+            "expense_date": today.isoformat(),
+            "description": "Mis-tagged spend",
+        },
+        headers=manager_headers,
+    )
+    assert tagged.status_code == 403
+    assert tagged.json()["code"] == "forbidden"
+
+
 def test_resource_stock_and_beneficiary_masking(client, session, admin, admin_headers):
     project_id = _approve_project(client, admin_headers, admin.id, "1000.00")
     resource = client.post(

@@ -167,10 +167,23 @@ def logout(db: Session, raw_token: str) -> None:
         db.flush()
 
 
+def _invalidate_password_reset_tokens(db: Session, user_id: int) -> None:
+    now = utcnow()
+    rows = db.scalars(
+        select(PasswordResetToken).where(
+            PasswordResetToken.user_id == user_id,
+            PasswordResetToken.used_at.is_(None),
+        )
+    ).all()
+    for row in rows:
+        row.used_at = now
+
+
 def request_password_reset(db: Session, email: str) -> str | None:
     user = by_email(db, email)
     if user is None or not user.is_active:
         return None
+    _invalidate_password_reset_tokens(db, user.id)
     raw = secrets.token_urlsafe(32)
     db.add(
         PasswordResetToken(

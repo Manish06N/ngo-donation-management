@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.domain.enums import ExpenseStatus, NotificationCategory, ProjectStatus, Role
 from app.domain.errors import AppError
-from app.domain.permissions import Permission
+from app.domain.permissions import Permission, role_has
 from app.domain.rules import is_overrun, money, remaining_budget, utilization_percent
 from app.domain.transitions import EXPENSE_TRANSITIONS, SPENT_EXPENSE, ensure_transition
 from app.models.finance import Expense, ExpenseAction
@@ -19,6 +19,15 @@ OPEN_FOR_EXPENSES = {ProjectStatus.APPROVED.value, ProjectStatus.ACTIVE.value, P
 
 def _value(item):
     return item.value if hasattr(item, "value") else item
+
+
+def _require_campaign_budget_link(actor: User, campaign_id: int | None) -> None:
+    if campaign_id is not None and not role_has(actor.role, Permission.APPROVE_EXPENSES):
+        raise AppError(
+            "Only finance officers can charge an expense to a campaign budget",
+            403,
+            "forbidden",
+        )
 
 
 def spent_for_project(db: Session, project_id: int):
@@ -46,6 +55,7 @@ def create_expense(db: Session, actor: User, payload: ExpenseCreate) -> Expense:
     project = get_or_404(db, Project, payload.project_id, "Project")
     if project.status not in OPEN_FOR_EXPENSES:
         raise AppError("Expenses can be recorded only on approved, active, or on-hold projects", 409, "project_not_open")
+    _require_campaign_budget_link(actor, payload.campaign_id)
     if payload.campaign_id is not None:
         get_or_404(db, Campaign, payload.campaign_id, "Campaign")
     expense = Expense(
@@ -94,8 +104,10 @@ def update_expense(db: Session, actor: User, expense_id: int, payload: ExpenseUp
         changes["category"] = _value(changes["category"])
     if "amount" in changes and changes["amount"] is not None:
         changes["amount"] = money(changes["amount"])
-    if changes.get("campaign_id"):
-        get_or_404(db, Campaign, changes["campaign_id"], "Campaign")
+    if "campaign_id" in changes:
+        _require_campaign_budget_link(actor, changes.get("campaign_id"))
+        if changes.get("campaign_id"):
+            get_or_404(db, Campaign, changes["campaign_id"], "Campaign")
     for key, value in changes.items():
         setattr(expense, key, value)
     touch(expense)
